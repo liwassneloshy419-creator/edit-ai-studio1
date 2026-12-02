@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="EDIT AI STUDIO">
+  <meta name="description" content="EDIT AI STUDIO: a free, browser-based, rule-assisted video editor for iPhone.">
+  <title>EDIT AI STUDIO</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ============ APP HEADER ============ -->
+  <header class="app-header">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">E</span>
+      <div class="brand-text">
+        <h1>EDIT AI STUDIO</h1>
+        <p>Version 1 &middot; Rule-based engine</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span id="engineBadge" class="badge badge-checking" title="Video engine status">Checking engine&hellip;</span>
+    </div>
+  </header>
+
+  <main class="app-main">
+
+    <!-- ============ PREVIEW (always visible) ============ -->
+    <section class="preview-section" aria-label="Video preview">
+      <div class="preview-stage">
+        <div id="previewFrame" class="preview-frame ratio-9-16">
+          <video id="previewVideo" playsinline webkit-playsinline muted preload="metadata"></video>
+          <div id="previewEmpty" class="preview-empty">
+            <div class="preview-empty-icon" aria-hidden="true">&#9654;</div>
+            <p>No clip loaded</p>
+            <small>Open the <strong>Media</strong> tab to add video</small>
+          </div>
+          <div id="subtitlePreview" class="subtitle-preview" hidden></div>
+        </div>
+      </div>
+
+      <div class="player-controls">
+        <button id="btnPlayPause" class="btn btn-icon" type="button" aria-label="Play or pause" disabled>&#9654;</button>
+        <input id="seekBar" class="range" type="range" min="0" max="100" value="0" step="0.1" aria-label="Seek" disabled>
+        <span id="timeReadout" class="time-readout">0:00 / 0:00</span>
+        <button id="btnMute" class="btn btn-icon" type="button" aria-label="Mute or unmute preview" disabled>&#128263;</button>
+      </div>
+      <p id="previewLabel" class="preview-label">Preview shows the selected clip. Final layout is applied on export.</p>
+    </section>
+
+    <!-- ============ TAB NAVIGATION ============ -->
+    <nav class="tab-bar" role="tablist" aria-label="Editor sections">
+      <button class="tab is-active" role="tab" type="button" data-tab="media" aria-selected="true">Media</button>
+      <button class="tab" role="tab" type="button" data-tab="plan" aria-selected="false">Plan</button>
+      <button class="tab" role="tab" type="button" data-tab="audio" aria-selected="false">Text &amp; Audio</button>
+      <button class="tab" role="tab" type="button" data-tab="export" aria-selected="false">Export</button>
+    </nav>
+
+    <!-- ============ TAB 1: MEDIA ============ -->
+    <section id="panel-media" class="panel is-active" role="tabpanel" data-panel="media">
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Upload video</h2>
+          <span class="chip-count" id="clipCountLabel">0 clips</span>
+        </div>
+        <label for="videoInput" class="dropzone" id="videoDropzone">
+          <span class="dropzone-icon" aria-hidden="true">+</span>
+          <span class="dropzone-title">Choose videos from Files or Photos</span>
+          <span class="dropzone-sub">MP4, MOV, M4V &middot; processed on your device only</span>
+        </label>
+        <input id="videoInput" type="file" accept="video/*,.mp4,.mov,.m4v" multiple hidden>
+        <p class="hint">Your videos never leave your iPhone. Nothing is uploaded to a server.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Timeline</h2>
+          <button id="btnClearClips" class="btn btn-ghost btn-small" type="button" disabled>Clear all</button>
+        </div>
+        <div id="timelineSummary" class="timeline-summary">
+          <span>Total length: <strong id="totalDuration">0:00</strong></span>
+          <span>Target: <strong id="targetDurationLabel">30s</strong></span>
+        </div>
+        <div id="timelineBar" class="timeline-bar" aria-hidden="true"></div>
+        <ol id="clipList" class="clip-list" aria-label="Clips in timeline"></ol>
+        <p id="clipListEmpty" class="empty-note">Your clips will appear here. Use the arrows to reorder them.</p>
+      </div>
+    </section>
+
+    <!-- ============ TAB 2: PLAN ============ -->
+    <section id="panel-plan" class="panel" role="tabpanel" data-panel="plan" hidden>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Editing instructions</h2>
+        </div>
+        <label for="promptInput" class="field-label">Describe the edit you want</label>
+        <textarea id="promptInput" class="textarea" rows="4" maxlength="600"
+          placeholder="Example: Make a fast, energetic 30 second vertical video with subtitles and upbeat music."></textarea>
+        <div class="char-row"><span id="promptCount">0 / 600</span></div>
+
+        <div class="chip-row" id="promptExamples" aria-label="Example instructions">
+          <button type="button" class="chip" data-example="Fast energetic 15 second vertical video with captions and loud music">Fast &amp; energetic</button>
+          <button type="button" class="chip" data-example="Slow cinematic 60 second widescreen video, no subtitles, quiet music">Slow cinematic</button>
+          <button type="button" class="chip" data-example="Square 30 second social post with big white subtitles at the bottom">Square social</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Format</h2></div>
+        <div class="segmented" role="radiogroup" aria-label="Video format">
+          <label class="seg">
+            <input type="radio" name="aspect" value="9:16" checked>
+            <span><strong>9:16</strong><small>Vertical</small></span>
+          </label>
+          <label class="seg">
+            <input type="radio" name="aspect" value="16:9">
+            <span><strong>16:9</strong><small>Wide</small></span>
+          </label>
+          <label class="seg">
+            <input type="radio" name="aspect" value="1:1">
+            <span><strong>1:1</strong><small>Square</small></span>
+          </label>
+        </div>
+
+        <div class="card-head spaced"><h2>Duration</h2></div>
+        <div class="segmented segmented-4" role="radiogroup" aria-label="Target duration">
+          <label class="seg">
+            <input type="radio" name="duration" value="15">
+            <span><strong>15</strong><small>sec</small></span>
+          </label>
+          <label class="seg">
+            <input type="radio" name="duration" value="30" checked>
+            <span><strong>30</strong><small>sec</small></span>
+          </label>
+          <label class="seg">
+            <input type="radio" name="duration" value="45">
+            <span><strong>45</strong><small>sec</small></span>
+          </label>
+          <label class="seg">
+            <input type="radio" name="duration" value="60">
+            <span><strong>60</strong><small>sec</small></span>
+          </label>
+        </div>
+
+        <button id="btnGeneratePlan" class="btn btn-primary btn-block" type="button">Generate editing plan</button>
+      </div>
+
+      <div class="card" id="planCard">
+        <div class="card-head">
+          <h2>Editing plan</h2>
+          <span class="badge badge-rule" id="planEngineBadge">Rule-based</span>
+        </div>
+        <div id="planEmpty" class="empty-note">No plan yet. Write instructions above and tap <strong>Generate editing plan</strong>.</div>
+        <div id="planOutput" hidden>
+          <p id="planSummary" class="plan-summary"></p>
+          <dl id="planSettings" class="plan-settings"></dl>
+          <h3 class="subhead">Detected from your words</h3>
+          <ul id="planDetected" class="plan-detected"></ul>
+          <h3 class="subhead">Steps</h3>
+          <ol id="planSteps" class="plan-steps"></ol>
+        </div>
+        <div class="notice notice-info">
+          <strong>About this engine:</strong> Version 1 uses simple keyword rules that run on your phone. It is <em>not</em> connected to any AI service. A future version could add a free or local AI model through a separate, clearly marked module.
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ TAB 3: TEXT & AUDIO ============ -->
+    <section id="panel-audio" class="panel" role="tabpanel" data-panel="audio" hidden>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Subtitles</h2>
+          <label class="switch" aria-label="Enable subtitles">
+            <input id="subsEnabled" type="checkbox">
+            <span class="switch-track"></span>
+          </label>
+        </div>
+        <div id="subsControls" class="controls-group">
+          <label for="subsText" class="field-label">Subtitle lines <small>(one line per subtitle)</small></label>
+          <textarea id="subsText" class="textarea" rows="5"
+            placeholder="Welcome to my video&#10;Here is the best part&#10;Thanks for watching"></textarea>
+          <p class="hint">Automatic speech-to-text is not part of Version 1. Lines are spread evenly across the video.</p>
+
+          <div class="form-grid">
+            <div>
+              <label for="subsPosition" class="field-label">Position</label>
+              <select id="subsPosition" class="select">
+                <option value="bottom" selected>Bottom</option>
+                <option value="center">Center</option>
+                <option value="top">Top</option>
+              </select>
+            </div>
+            <div>
+              <label for="subsSize" class="field-label">Size</label>
+              <select id="subsSize" class="select">
+                <option value="small">Small</option>
+                <option value="medium" selected>Medium</option>
+                <option value="large">Large</option>
+              </select>
+            </div>
+            <div>
+              <label for="subsColor" class="field-label">Text color</label>
+              <input id="subsColor" class="color-input" type="color" value="#ffffff">
+            </div>
+            <div>
+              <label for="subsStyle" class="field-label">Style</label>
+              <select id="subsStyle" class="select">
+                <option value="outline" selected>Outline</option>
+                <option value="box">Dark box</option>
+                <option value="plain">Plain</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Background music</h2>
+          <button id="btnRemoveMusic" class="btn btn-ghost btn-small" type="button" hidden>Remove</button>
+        </div>
+        <label for="musicInput" class="dropzone dropzone-compact" id="musicDropzone">
+          <span class="dropzone-icon" aria-hidden="true">&#9835;</span>
+          <span class="dropzone-title" id="musicName">Choose an audio file</span>
+          <span class="dropzone-sub">MP3, M4A, WAV, AAC</span>
+        </label>
+        <input id="musicInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac" hidden>
+        <audio id="musicPreview" controls preload="metadata" hidden></audio>
+
+        <div class="slider-row">
+          <label for="musicVolume" class="field-label">Music volume <output id="musicVolumeOut">60%</output></label>
+          <input id="musicVolume" class="range" type="range" min="0" max="100" value="60">
+        </div>
+        <div class="slider-row">
+          <label for="originalVolume" class="field-label">Original video sound <output id="originalVolumeOut">100%</output></label>
+          <input id="originalVolume" class="range" type="range" min="0" max="100" value="100">
+        </div>
+        <label class="check-row">
+          <input id="musicFade" type="checkbox" checked>
+          <span>Fade music out at the end</span>
+        </label>
+        <p class="hint">Only use music you own or have permission to use.</p>
+      </div>
+    </section>
+
+    <!-- ============ TAB 4: EXPORT ============ -->
+    <section id="panel-export" class="panel" role="tabpanel" data-panel="export" hidden>
+
+      <div class="card">
+        <div class="card-head"><h2>Project summary</h2></div>
+        <dl id="exportSummary" class="plan-settings">
+          <div><dt>Clips</dt><dd id="sumClips">0</dd></div>
+          <div><dt>Format</dt><dd id="sumFormat">9:16</dd></div>
+          <div><dt>Duration</dt><dd id="sumDuration">30s</dd></div>
+          <div><dt>Subtitles</dt><dd id="sumSubs">Off</dd></div>
+          <div><dt>Music</dt><dd id="sumMusic">None</dd></div>
+          <div><dt>Plan</dt><dd id="sumPlan">Not generated</dd></div>
+        </dl>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Export MP4</h2></div>
+
+        <div class="field-block">
+          <label for="exportQuality" class="field-label">Quality</label>
+          <select id="exportQuality" class="select">
+            <option value="draft">Draft &middot; fastest, smaller file</option>
+            <option value="standard" selected>Standard &middot; balanced</option>
+            <option value="high">High &middot; slowest</option>
+          </select>
+        </div>
+
+        <button id="btnExport" class="btn btn-primary btn-block" type="button">Render MP4</button>
+        <button id="btnCancelExport" class="btn btn-ghost btn-block" type="button" hidden>Cancel render</button>
+
+        <div id="exportProgressWrap" class="progress-wrap" hidden>
+          <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="exportProgress">
+            <div id="exportProgressBar" class="progress-bar"></div>
+          </div>
+          <p id="exportStatus" class="progress-text">Waiting&hellip;</p>
+        </div>
+
+        <div id="exportError" class="notice notice-error" role="alert" hidden>
+          <strong id="exportErrorTitle">Export could not finish</strong>
+          <p id="exportErrorMessage"></p>
+          <p class="small">Your project is still saved. You can change settings and try again.</p>
+        </div>
+
+        <div id="exportResult" class="export-result" hidden>
+          <video id="resultVideo" controls playsinline preload="metadata"></video>
+          <a id="downloadLink" class="btn btn-primary btn-block" download="edit-ai-studio.mp4">Save MP4</a>
+          <p class="hint">On iPhone, tap <strong>Save MP4</strong>, then choose <strong>Download</strong>. Find it in the Files app.</p>
+        </div>
+
+        <details class="details">
+          <summary>Render log</summary>
+          <pre id="exportLog" class="log" aria-live="polite">No render has started.</pre>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Video engine</h2></div>
+        <ul id="engineChecks" class="check-list">
+          <li data-check="wasm"><span class="dot"></span>WebAssembly support</li>
+          <li data-check="worker"><span class="dot"></span>Web Workers</li>
+          <li data-check="memory"><span class="dot"></span>Memory for large files</li>
+          <li data-check="engine"><span class="dot"></span>FFmpeg.wasm (single-thread)</li>
+        </ul>
+        <button id="btnTestEngine" class="btn btn-secondary btn-block" type="button">Test video engine</button>
+        <div class="notice notice-info">
+          GitHub Pages cannot send the special headers that multi-thread FFmpeg needs. This app uses the slower single-thread version, so long or high-resolution clips may fail on some iPhones.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Project</h2></div>
+        <p class="hint">Settings save automatically on this device. Video and audio files cannot be saved by the browser, so re-add them after reloading.</p>
+        <div class="btn-row">
+          <button id="btnSaveProject" class="btn btn-secondary" type="button">Export project file</button>
+          <label for="projectImport" class="btn btn-secondary">Import project file</label>
+          <input id="projectImport" type="file" accept=".json,application/json" hidden>
+        </div>
+        <button id="btnResetProject" class="btn btn-danger btn-block" type="button">Reset project</button>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="app-footer">
+    <p>EDIT AI STUDIO &middot; free &middot; runs entirely in your browser</p>
+  </footer>
+
+  <!-- ============ TOASTS ============ -->
+  <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- ============ CLIP ITEM TEMPLATE (used by script.js) ============ -->
+  <template id="clipTemplate">
+    <li class="clip-item" draggable="false">
+      <div class="clip-thumb"><span class="clip-index"></span></div>
+      <div class="clip-info">
+        <p class="clip-name"></p>
+        <p class="clip-meta"></p>
+      </div>
+      <div class="clip-actions">
+        <button class="btn btn-icon btn-small" type="button" data-action="up" aria-label="Move clip earlier">&#9650;</button>
+        <button class="btn btn-icon btn-small" type="button" data-action="down" aria-label="Move clip later">&#9660;</button>
+        <button class="btn btn-icon btn-small btn-remove" type="button" data-action="remove" aria-label="Remove clip">&#10005;</button>
+      </div>
+    </li>
+  </template>
+
+  <script src="script.js"></script>
+</body>
+</html>
