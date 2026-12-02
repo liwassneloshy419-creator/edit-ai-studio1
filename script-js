@@ -1,0 +1,189 @@
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const state = { clips: [], selectedId: null, urls: new Set(), exportUrl: null };
+  const els = {
+    videoInput:$("videoInput"), preview:$("previewVideo"), previewEmpty:$("previewEmpty"),
+    previewFrame:$("previewFrame"), subtitle:$("subtitlePreview"), clipList:$("clipList"),
+    timeline:$("timelineBar"), seek:$("seekBar"), play:$("btnPlay")
+  };
+  const log = (message) => {
+    const line = `[${new Date().toLocaleTimeString()}] ${message}`;
+    $("activityLog").textContent = `${line}\n${$("activityLog").textContent}`.slice(0,8000);
+  };
+  function toast(message, type="info") {
+    const node = document.createElement("div");
+    node.className = `toast toast-${type}`;
+    node.textContent = message;
+    $("toastRegion").append(node);
+    setTimeout(() => { node.style.opacity="0"; node.style.transform="translateY(12px)"; setTimeout(()=>node.remove(),300); }, 3200);
+  }
+  const fmt = (seconds) => {
+    if (!Number.isFinite(seconds)) return "00:00";
+    const s = Math.max(0,Math.floor(seconds));
+    return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
+  };
+  const selected = () => state.clips.find(c => c.id === state.selectedId);
+  function updateStatus(text, kind="ok") {
+    const el=$("appStatus"); el.textContent=text; el.className=`badge badge-${kind}`;
+  }
+  function loadClip(clip) {
+    if (!clip) return;
+    els.preview.src=clip.url; els.preview.hidden=false; els.previewEmpty.hidden=true;
+    els.preview.load(); $("btnExport").disabled=false;
+    $("selectedLabel").textContent=clip.name;
+    $("clipEditEmpty").hidden=true; $("clipEditControls").hidden=false;
+    $("clipName").value=clip.name; $("trimStart").value=clip.trimStart;
+    $("trimEnd").value=clip.trimEnd ?? (clip.duration || 0);
+    $("trimEnd").max=clip.duration || 0;
+    els.seek.value=0; updateTime();
+    renderClips(); log(`Selected clip: ${clip.name}`);
+  }
+  function renderClips() {
+    els.clipList.replaceChildren(); els.timeline.replaceChildren();
+    $("emptyClips").hidden=state.clips.length>0;
+    $("clipCount").textContent=`${state.clips.length} clip${state.clips.length===1?"":"s"}`;
+    const total=state.clips.reduce((n,c)=>n+(c.duration||0),0);
+    $("timelineDuration").textContent=`Total duration: ${fmt(total)}`;
+    state.clips.forEach((clip,index)=>{
+      const item=document.createElement("div"); item.className=`clip-item${clip.id===state.selectedId?" is-selected":""}`;
+      item.tabIndex=0; item.setAttribute("role","button"); item.setAttribute("aria-label",`Select ${clip.name}`);
+      const thumb=document.createElement("div"); thumb.className="clip-thumb";
+      const badge=document.createElement("span"); badge.className="clip-index"; badge.textContent=index+1; thumb.append(badge);
+      const info=document.createElement("div"); info.className="clip-info";
+      const name=document.createElement("div"); name.className="clip-name"; name.textContent=clip.name;
+      const meta=document.createElement("div"); meta.className="clip-meta"; meta.textContent=`${fmt(clip.duration)} · ${clip.file.type || "Video"}`;
+      info.append(name,meta);
+      const actions=document.createElement("div"); actions.className="clip-actions";
+      const up=document.createElement("button"); up.className="btn btn-small btn-icon"; up.textContent="↑"; up.title="Move earlier"; up.disabled=index===0;
+      up.addEventListener("click",e=>{e.stopPropagation();[state.clips[index-1],state.clips[index]]=[state.clips[index],state.clips[index-1]];renderClips();});
+      const down=document.createElement("button"); down.className="btn btn-small btn-icon"; down.textContent="↓"; down.title="Move later"; down.disabled=index===state.clips.length-1;
+      down.addEventListener("click",e=>{e.stopPropagation();[state.clips[index+1],state.clips[index]]=[state.clips[index],state.clips[index+1]];renderClips();});
+      actions.append(up,down); item.append(thumb,info,actions);
+      item.addEventListener("click",()=>{state.selectedId=clip.id;loadClip(clip);});
+      item.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();item.click();}});
+      els.clipList.append(item);
+      const segment=document.createElement("button"); segment.type="button"; segment.title=clip.name; segment.setAttribute("aria-label",`Select clip ${index+1}`);
+      if(clip.id===state.selectedId)segment.className="is-selected"; segment.addEventListener("click",()=>{state.selectedId=clip.id;loadClip(clip);}); els.timeline.append(segment);
+    });
+    if(!state.clips.length){$("selectedLabel").textContent="No clip selected";$("clipEditEmpty").hidden=false;$("clipEditControls").hidden=true;$("btnExport").disabled=true;}
+  }
+  function updateTime() {
+    const d=els.preview.duration||0, t=els.preview.currentTime||0;
+    $("timeReadout").textContent=`${fmt(t)} / ${fmt(d)}`;
+    els.seek.max=d||100; els.seek.value=t;
+    const fill=d?100*t/d:0; els.seek.style.setProperty("--fill",`${fill}%`);
+  }
+  async function addFiles(files) {
+    const videoFiles=[...files].filter(f=>f.type.startsWith("video/"));
+    if(!videoFiles.length){toast("Choose a supported video file.","error");return;}
+    for(const file of videoFiles){
+      const url=URL.createObjectURL(file); state.urls.add(url);
+      const clip={id:crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`,file,url,name:file.name,duration:0,trimStart:0,trimEnd:null};
+      state.clips.push(clip);
+      const probe=document.createElement("video"); probe.preload="metadata"; probe.src=url;
+      await new Promise(resolve=>{
+        const done=()=>{clip.duration=Number.isFinite(probe.duration)?probe.duration:0;probe.removeAttribute("src");probe.load();resolve();};
+        probe.onloadedmetadata=done; probe.onerror=done; setTimeout(done,5000);
+      });
+    }
+    state.selectedId=state.clips[0]?.id || null;
+    renderClips(); if(selected())loadClip(selected());
+    $("videoDropzone").classList.add("has-file"); $("dropTitle").textContent=`${state.clips.length} video clip${state.clips.length===1?"":"s"} added`;
+    updateStatus("Media loaded","ok"); toast(`${videoFiles.length} video file(s) added.`,"success"); log(`Imported ${videoFiles.length} file(s).`);
+  }
+  $("videoInput").addEventListener("change",e=>{addFiles(e.target.files);e.target.value="";});
+  const dz=$("videoDropzone");
+  ["dragenter","dragover"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add("is-dragover");}));
+  ["dragleave","drop"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove("is-dragover");}));
+  dz.addEventListener("drop",e=>addFiles(e.dataTransfer.files));
+  document.querySelectorAll(".tab").forEach(tab=>tab.addEventListener("click",()=>{
+    document.querySelectorAll(".tab").forEach(t=>{t.classList.toggle("is-active",t===tab);t.setAttribute("aria-selected",String(t===tab));});
+    document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("is-active",p.id===`panel-${tab.dataset.tab}`));
+  }));
+  els.play.addEventListener("click",async()=>{if(!els.preview.src){toast("Import a video first.");return;}if(els.preview.paused){try{await els.preview.play();els.play.textContent="Ⅱ";}catch{toast("Playback could not start.","error");}}else{els.preview.pause();els.play.textContent="▶";}});
+  els.preview.addEventListener("play",()=>els.play.textContent="Ⅱ");
+  els.preview.addEventListener("pause",()=>els.play.textContent="▶");
+  els.preview.addEventListener("timeupdate",updateTime);
+  els.preview.addEventListener("loadedmetadata",updateTime);
+  els.seek.addEventListener("input",()=>{if(Number.isFinite(els.preview.duration))els.preview.currentTime=Number(els.seek.value);});
+  $("aspectRatio").addEventListener("change",e=>{els.previewFrame.className=`preview-frame ratio-${e.target.value}`;});
+  $("clipVolume").addEventListener("input",e=>{$("volumeValue").textContent=`${e.target.value}%`;els.preview.volume=Number(e.target.value)/100;});
+  $("playbackRate").addEventListener("change",e=>els.preview.playbackRate=Number(e.target.value));
+  $("btnApplyTrim").addEventListener("click",()=>{
+    const c=selected();if(!c)return;
+    const start=Number($("trimStart").value),end=Number($("trimEnd").value);
+    if(start<0||end<=start||(c.duration&&end>c.duration)){toast("Check the trim range. End must be after start and within the clip.","error");return;}
+    c.trimStart=start;c.trimEnd=end;toast("Trim instructions saved for this clip.","success");log(`Trim metadata saved: ${start}s to ${end}s.`);
+  });
+  $("btnRename").addEventListener("click",()=>{const c=selected();if(!c)return;const name=$("clipName").value.trim();if(!name){toast("Enter a clip name.","error");return;}c.name=name;renderClips();$("selectedLabel").textContent=name;toast("Clip name updated.","success");});
+  $("btnDeleteClip").addEventListener("click",()=>{
+    const c=selected();if(!c)return;
+    state.clips=state.clips.filter(x=>x.id!==c.id);state.selectedId=state.clips[0]?.id||null;
+    if(state.selectedId)loadClip(selected());else{els.preview.pause();els.preview.removeAttribute("src");els.preview.load();els.preview.hidden=true;els.previewEmpty.hidden=false;}
+    renderClips();toast("Clip removed from the project.","success");
+  });
+  function updateSubtitle(){
+    const enabled=$("subsEnabled").checked, box=els.subtitle;
+    $("subtitleControls").classList.toggle("is-disabled",!enabled);box.hidden=!enabled;
+    box.textContent=$("subtitleText").value||" ";
+    box.className=`subtitle-preview subs-${$("subsPosition").value} subs-${$("subsSize").value} subs-${$("subsStyle").value}`;
+    box.style.color=$("subsColor").value;
+    $("charCount").textContent=$("subtitleText").value.length;
+  }
+  ["subsEnabled","subtitleText","subsPosition","subsSize","subsStyle","subsColor"].forEach(id=>$(id).addEventListener("input",updateSubtitle));
+  updateSubtitle();
+
+  function runChecks(){
+    const tests=[
+      ["Video playback",!!document.createElement("video").canPlayType],
+      ["MediaRecorder",typeof MediaRecorder!=="undefined"],
+      ["Video capture stream",!!(HTMLVideoElement.prototype.captureStream||HTMLVideoElement.prototype.webkitCaptureStream)],
+      ["Download links","download" in document.createElement("a")]
+    ];
+    $("engineChecks").replaceChildren();
+    tests.forEach(([name,ok])=>{const li=document.createElement("li");li.className=ok?"is-ok":"is-fail";const dot=document.createElement("span");dot.className="dot";const label=document.createElement("span");label.textContent=`${name}: ${ok?"Available":"Not detected"}`;li.append(dot,label);$("engineChecks").append(li);});
+    log("Browser capability checks completed.");
+  }
+  $("btnTestEngine").addEventListener("click",runChecks);runChecks();
+
+  $("btnExport").addEventListener("click",async()=>{
+    const c=selected();if(!c){toast("Select a clip to export.","error");return;}
+    const capture=els.preview.captureStream||els.preview.webkitCaptureStream;
+    if(typeof MediaRecorder==="undefined"||!capture){toast("This browser does not support this export method. Try a current desktop Chrome or Edge browser.","error");return;}
+    if(els.preview.readyState<2){toast("Wait for the video preview to load, then try again.");return;}
+    let stream,recorder,chunks=[];
+    const button=$("btnExport");button.disabled=true;button.classList.add("is-loading");
+    $("progressWrap").hidden=false;$("exportResult").hidden=true;$("progressBar").style.width="8%";$("progressText").textContent="Recording selected clip in real time…";
+    try{
+      stream=capture.call(els.preview);
+      const mime=["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"].find(t=>MediaRecorder.isTypeSupported(t));
+      recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+      recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+      const finished=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=()=>reject(new Error("Recording failed."));});
+      const oldTime=els.preview.currentTime;const oldRate=els.preview.playbackRate;
+      els.preview.currentTime=0;els.preview.playbackRate=1;els.preview.muted=false;
+      recorder.start(500);await els.preview.play();
+      const duration=els.preview.duration||0;const started=Date.now();
+      const timer=setInterval(()=>{
+        const pct=duration?Math.min(96,(els.preview.currentTime/duration)*100):Math.min(90,8+(Date.now()-started)/1000);
+        $("progressBar").style.width=`${pct}%`; $("progressText").textContent=`Recording… ${Math.round(pct)}%`;
+      },250);
+      await new Promise(resolve=>{els.preview.onended=resolve;});
+      clearInterval(timer);recorder.stop();await finished;els.preview.pause();els.preview.currentTime=oldTime;els.preview.playbackRate=oldRate;
+      const blob=new Blob(chunks,{type:recorder.mimeType||"video/webm"});
+      if(!blob.size)throw new Error("The browser produced an empty video.");
+      if(state.exportUrl)URL.revokeObjectURL(state.exportUrl);
+      state.exportUrl=URL.createObjectURL(blob);
+      const safeName=($("exportName").value.trim()||"edit-ai-studio-video").replace(/[^\w-]+/g,"-");
+      $("downloadLink").href=state.exportUrl;$("downloadLink").download=`${safeName}.webm`;
+      $("exportMessage").textContent=`Export ready · ${(blob.size/1024/1024).toFixed(1)} MB · WebM`;
+      $("exportResult").hidden=false;$("progressBar").style.width="100%";$("progressText").textContent="Export complete.";
+      toast("Selected clip exported successfully.","success");log(`Exported ${blob.size} bytes as WebM.`);
+    }catch(err){toast(err.message||"Export failed.","error");$("progressText").textContent="Export failed. See activity log.";log(`Export error: ${err.message}`);}
+    finally{button.disabled=!selected();button.classList.remove("is-loading");}
+  });
+
+  window.addEventListener("beforeunload",()=>{state.urls.forEach(URL.revokeObjectURL);if(state.exportUrl)URL.revokeObjectURL(state.exportUrl);});
+  updateStatus("Ready","ok");
+})();
